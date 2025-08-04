@@ -123,6 +123,35 @@ class RRT:
     # # #}
 
     # # #{ getRandomPointGaussian()
+    def getRandomPointGaussian1(self, sigma_offset=0.0):
+        
+        # Compute mean and standard deviation
+        st, en = [self.start[i] for i in range(3)], [self.end[i] for i in range(3)]
+        mean   = np.mean([st, en], axis=0)
+        sigma  = np.std([st, en], axis=0)
+
+        # Inflate zero stddev
+        for i in range(3):
+            if sigma[i] < 1e-3:
+                sigma[i] = 0.1
+
+        point       = None
+        point_valid = False
+        while not point_valid:
+            # Inflate sigma by offset (if sampling is failing, space will widen)
+            inflated_sigma = sigma + sigma_offset
+
+            x = np.random.normal(mean[0], inflated_sigma[0])
+            y = np.random.normal(mean[1], inflated_sigma[1])
+            z = np.random.normal(mean[2], inflated_sigma[2])
+
+            point = Point(x, y, z)
+            point_valid = self.pointValid(point)
+
+        return point.asTuple()
+    # # #}
+
+
     def getRandomPointGaussian(self, sigma_offset=0.0):
         
         # Compute mean and standard deviation
@@ -139,21 +168,18 @@ class RRT:
         point_valid = False
         while not point_valid:
 
-            raise NotImplementedError('[STUDENTS TODO] Implement Gaussian sampling in RRT (Informed RRT) to speed up the process and narrow the paths.')
-            # Tips:
-            #  - sample from Normal distribution: use numpy.random.normal (https://numpy.org/doc/stable/reference/random/generated/numpy.random.normal.html)
-            #  - to prevent deadlocks when sampling continuously, increase the sampling space by inflating the standard deviation of the gaussian sampling
-
             # STUDENTS TODO: Sample XYZ in the state space
-            x = 0
-            y = 0
-            z = 0
+            # Sample from Normal distribution with inflated standard deviation
+            x = np.random.normal(mean[0], sigma[0] + sigma_offset)
+            y = np.random.normal(mean[1], sigma[1] + sigma_offset)
+            z = np.random.normal(mean[2], sigma[2] + sigma_offset)
 
             point = Point(x, y, z)
             point_valid = self.pointValid(point)
 
         return point.asTuple()
-    # # #}
+
+
 
     # # #{ getClosestPoint()
     def getClosestPoint(self, point):
@@ -225,6 +251,22 @@ class RRT:
     # # #}
 
     # # #{ getParentWithOptimalCost()
+    def getParentWithOptimalCost1(self, point, closest_point, neighborhood):
+
+        parent = closest_point
+        cost   = self.tree.get_cost(closest_point) + distEuclidean(closest_point, point)
+
+        neighborhood_points = self.getPointsInNeighborhood(point, neighborhood)
+        for neighbor in neighborhood_points:
+            # Only consider neighbors if line is collision free
+            if self.validateLinePath(neighbor, point):
+                new_cost = self.tree.get_cost(neighbor) + distEuclidean(neighbor, point)
+                if new_cost < cost:
+                    cost = new_cost
+                    parent = neighbor
+    # # #}
+
+
     def getParentWithOptimalCost(self, point, closest_point, neighborhood):
 
         parent = closest_point
@@ -233,17 +275,15 @@ class RRT:
         neighborhood_points = self.getPointsInNeighborhood(point, neighborhood)
         for neighbor in neighborhood_points:
 
-            raise NotImplementedError('[STUDENTS TODO] Getting node parents in RRT* not implemented. You have to finish it.')
-            # Tips:
-            #  - look for neighbor which when connected yields minimal path cost all the way back to the start
-            #  - you might need functions 'self.tree.get_cost()' or 'distEuclidean()'
-
-            # [STUDENTS TODO]: find a parent with optimal cost and fill these two variables
-            cost = float('inf') 
-            parent = closest_point
+            # Calculate potential cost if we connect through this neighbor
+            potential_cost = self.tree.get_cost(neighbor) + distEuclidean(neighbor, point)
+            
+            # If this path is better (lower cost), update parent and cost
+            if potential_cost < cost:
+                cost = potential_cost
+                parent = neighbor
 
         return parent, cost
-    # # #}
 
     # # #{ buildTree()
     def buildTree(self, branch_size, rrtstar_neighborhood=None):
@@ -289,6 +329,8 @@ class RRT:
     # # #}
 
     # # #{ halveAndTest()
+
+
     def halveAndTest(self, path):
         pt1 = path[0][0:3]
         pt2 = path[-1][0:3]
@@ -296,22 +338,21 @@ class RRT:
         if len(path) <= 2:
             return path
 
-        raise NotImplementedError('[STUDENTS TODO] RRT: path straightening is not finished. Finish it on your own.')
-        # Tips:
-        #  - divide the given path by a certain ratio and use this method recursively
-        #  - validateLinePath() returns true if there are no obstacles between two points and vice-versa
-        # note that path straightening does not have an effect when using correctly implemented rrtstar
-
+        # Check if we can connect start and end directly
         if not self.validateLinePath(pt1, pt2, check_bounds=False):
             
-            # [STUDENTS TODO] Replace seg1 and seg2 variables effectively
-            seg1 = path[:1]
-            seg2 = path[1:]
-
-            seg1.extend(seg2)
+            # Find the midpoint index
+            mid_idx = len(path) // 2
+            
+            # Recursively straighten the two segments
+            seg1 = self.halveAndTest(path[:mid_idx + 1])  # First half (including midpoint)
+            seg2 = self.halveAndTest(path[mid_idx:])      # Second half (starting from midpoint)
+            
+            # Combine segments, avoiding duplication of midpoint
+            seg1.extend(seg2[1:])  # Skip first element of seg2 to avoid duplication
             return seg1
         
+        # If direct path is valid, return just start and end points
         return [path[0], path[-1]]
-    # # #}
 
 # # #}
